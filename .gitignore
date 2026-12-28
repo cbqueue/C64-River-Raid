@@ -1,0 +1,7 @@
+*.bin
+*.crt
+*.d64
+*.o
+*.prg
+.idea/
+.mcp.json
