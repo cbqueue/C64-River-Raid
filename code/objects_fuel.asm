@@ -5,9 +5,9 @@
 ; JOYSTICK_READ): no left/right input ($18&$0C == $0C) -> the $39
 ; sub-counter and $68 display reset to 0 (gauge X home
 ; FUEL_GAUGE_X=$9D); horizontal input -> $39 += $10 (BCD), the gauge
-; X ($6E) advances, and the right bit ($18&$08) selects the dec (fuel
-; out, $67) or inc (refuel, left) tick, storing the new BCD display
-; ($68). (2) Player rocket
+; X ($6E) advances, and the right bit ($18&$08) selects the tick: right
+; pressed (bit 3 = 0) increments (refuel), left pressed decrements
+; (fuel out, $67), storing the new BCD display ($68). (2) Player rocket
 ; (sprite 1): handle firing ($19) and the rocket's upward travel — set
 ; its color (white when armed), Y, and shape pointer in all four screen
 ; buffers.
@@ -19,19 +19,20 @@
 ; into @main_frame ($8675).
 ;
 ; Control flow:
-;   1. jsr JOYSTICK_READ (port A: direction + fire).
+;   1. jsr JOYSTICK_READ (active player's game port: direction + fire).
 ;   2. Fuel: if $18's bits 2-3 are $0C (neither left nor right
 ;      pressed), reset the $39 sub-counter and $68 display and jump
 ;      to the rocket logic. Otherwise increment the $39 sub-counter
 ;      (BCD +$10), recompute the gauge X ($6E), and -- depending on
-;      the right bit ($18&$08) -- decrement (right) or increment
-;      (left, refuel) fuel remaining ($67), storing the new BCD
-;      display ($68).
-;   3. Compute the rocket X ($69) from the fuel state.
-;   4. Rocket (sprite 1): if the rocket is active ($66) or fire is held
-;      ($19), position it — color $D028 (white when armed), Y $D003
-;      (stepped up as it travels), shape pointer $43F9 ($D5 rocket / $40
-;      hidden) written to all four screen buffers; otherwise hide it.
+;      the right bit ($18&$08) -- increment (right, refuel) or
+;      decrement (left, fuel out) fuel remaining ($67), storing the
+;      new BCD display ($68).
+;   3. Compute the rocket X ($69) from the joystick direction ($18).
+;   4. Rocket (sprite 1): if $66 != 0, position it; else if fire is
+;      held ($19), hide it; else arm the color ($D028 white) and
+;      position it — Y $D003 (stepped up as it travels), shape
+;      pointer $43F9 ($D5 rocket / $40 hidden) written to all four
+;      screen buffers.
 ;
 ; ZP vars: $18 direction byte (bits 2-3 gate the fuel countdown), $39 fuel sub-counter, $67 fuel
 ;   remaining, $68 fuel display (BCD), $6E fuel-gauge X, $69 rocket X,
@@ -101,7 +102,7 @@ FUEL_TICK:                          ; entry: read joystick, run fuel countdown, 
     asl a
     bcc @fuel_tick_11
     beq @fuel_tick_15
-@fuel_tick_13:                 ; rocket X clamp at $41
+@fuel_tick_13:                 ; if $69 >= $41, subtract $02 and store
     txa
     cmp #$41
     bcc @fuel_tick_15
@@ -343,10 +344,10 @@ OBJECT_UPDATE_NEXT_6:               ; fuel-gauge X routing (near gauge? bullet :
     stx ZP_AUDIO_FREQ_HI
     lda #$08
     sta ZP_AUDIO_FREQ_LO            ; Audio freq lo (ROR)
-@object_update_next_13:        ; bonus done -> exit to FUEL_DISPLAY
+@object_update_next_13:        ; bonus done -> exit OBJECT_UPDATE
     jmp OBJECT_UPDATE_EXIT
 
-@object_update_next_14:        ; tank type (>= $0E): latch, route to refuel BCD
+@object_update_next_14:        ; fuel type ($0E): latch, route to refuel BCD
     cmp #$0E
     bcc @object_update_next_15
     sta LAST_HIT_LATCH
@@ -555,8 +556,9 @@ FUEL_DISPLAY_9:
 FUEL_DISPLAY_END:
     rts
 
-; DATA: three lookup tables read via `lda IRQ_STUB,x` / `lda IRQ_STUB_2,y` /
-; `lda IRQ_STUB_3,y` by the object-update routines in both game states.
+; DATA: three audio lookup tables read via `lda IRQ_STUB,x` /
+; `lda IRQ_STUB_2,y` / `lda IRQ_STUB_3,y` by the audio dispatch in
+; code/audio.asm.
 IRQ_STUB:
     .byte   $00,$81,$84,$82
 IRQ_STUB_2:

@@ -1,15 +1,16 @@
 ; ============================================================
-; TANK_BULLET ($8F32-$8FC8) — fire + move the TANK's shell (sprite 4).
+; TANK_BULLET ($8F32-$8FCC) — fire + move the TANK's shell (sprite 4).
 ; Mislabeled PLAYER_MOVE_* elsewhere. Bullet state: $49 = P ($BA shell /
-; $BB muzzle flash / $40 empty), $4A = X, $4E = Y, $4B = Y-counter,
-; $61 = life/velocity index, $4C/$4D = X/Y velocity.
+; $BB muzzle flash / $40 empty), $4B/$4A = 16-bit shell X (low/high),
+; $4E = Y, $61 = bullet flight state/counter, $4D/$4C = X velocity
+; (low/high).
 ;
 ; ENTRY: if the tank is empty ($46 == $40) or the bullet counter $61 has
 ; bit7 set, skip straight to the sprite write (_10). If $61 == 0 (no shell
 ; in flight) and Tank Y >= $3C, FIRE: new shell at (Tank X +- $07, Tank Y -
 ; $04), X offset sign from the tank facing ($46 vs PLAYER_X_REFUEL). If
 ; $61 != 0 (shell in flight), advance it: Y += SHELL_Y_STEP[$61], X += (or -=)
-; $4C by facing; _7 flips it to a muzzle flash once $61 >= $11.
+; $4D/$4C by facing; _7 flips it to a muzzle flash once $61 >= $11.
 ;
 ; _8/_9: tick the $61 counter; when it reaches $39 the shell is cleared
 ; ($49 = $40), or $61 = $FF (force skip) if the level timer $86 is running.
@@ -61,7 +62,7 @@ TANK_BULLET_ENTRY:                  ; fire-or-move gate: empty/active -> _10; $6
     adc ZP_X_VELOCITY
     jmp @tank_bullet_6
 
-@tank_bullet_5:                ; facing left: X -= velocity ($4C)
+@tank_bullet_5:                ; facing left: X -= velocity ($4D/$4C)
     sbc ZP_Y_VELOCITY
     sta ZP_SHELL_X
     lda ZP_SHELL_Y_ACC

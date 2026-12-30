@@ -3,8 +3,9 @@
 ; Runs after INIT_GAME (which loaded the title charset + screen).
 ; Shows the title screen and waits for the player to start:
 ;
-;   1. Color a color-RAM band red ($02): 256 B at $D878-$DA0E,
-;      then 184 B at $D977-$DA0E (contiguous $D878-$DA0E).
+;   1. Color a color-RAM band red ($02): 256 B at $D878-$D977
+;      (LOOP_TITLE_SPRITES_INIT loop), then a 183 B extension
+;      $D978-$D8CE (@loop_title_wait).
 ;   2. Position the 6 title sprites (0-5): X = $E4/$E4/$E4/$F0/
 ;      $08/$20 (sprites 4/5 have X bit 8 set, $D010=$30), Y = $AE.
 ;      Sprite colors: COL0 = orange $08 (jet), COL1 = green $05,
@@ -118,7 +119,7 @@ LOOP_TITLE_SPRITES_INIT:
     lda #$0B
 
 ; STATE-1 CODE (no overlap): $826B-$8270 is the title->intro handoff
-; (`sta $D011` = VIC-II VBI+vert scroll, then `jmp @intro_begin`). The state-2
+; ($D011 = $0B: DEN + 3-line Y-scroll, RST8 clear, then `jmp @intro_begin`). The state-2
 ; player-physics table lives at $8271-$8280 (see @player_physics_10: `lda $826B,x`
 ; / `lda $826C,x`); the index is x = 2*SPAWN_Y_OFFSET[spawn] >= 6 (every
 ; SPAWN_Y_OFFSET byte is >= $03), so the table reads start at $8271/$8272 and
@@ -136,7 +137,7 @@ TITLE_WAIT_START:
     .byte   $FE,$A1,$52,$A2,$52,$A2,$02,$A3
 
 ; ============================================================
-; INTRO — Intro animation & first-frame setup  ($8281-$84B2)
+; INTRO — Intro animation & first-frame setup  ($8281-$84B3)
 ; Runs after the title wait. Transitions from the title screen
 ; to live gameplay:
 ;   1. cli; clear the VIC colors + control registers; point
@@ -144,7 +145,7 @@ TITLE_WAIT_START:
 ;      bits = 10) and 40-column multicolor char mode ($D016=$18).
 ;   2. Fill the game color RAM ($D800-$DBFF: light green $0B,
 ;      with $DB48-$DBFF orange $08).
-;   3. Zero the level buffer ($B0/$B1 pointer): $4000-$7FFF
+;   3. Fill the level buffer with $40 ($B0/$B1 pointer): $4000-$7FFF
 ;      (16 KB: the 4 river-screen buffers at $4000/$4400/$4800/
 ;      $4C00 + the $5000-$7FFF sprite-DMA area), then load the
 ;      first level's sprite-animation params ($B7/$C0/$C1/$C2)
@@ -215,7 +216,7 @@ TITLE_WAIT_START:
     ldy #$07
     lda #$40
 @loop_intro_countdown_2:
-    sta $7FF8,y                     ; $7C00-screen shape-pointer slots = $40 (see SPRITE SHAPE POINTERS note at @loop_intro_alt_6)
+    sta $7FF8,y                     ; $7FF9-$7FFF shape-pointer slots = $40, $7FF8 = $DA (see SPRITE SHAPE POINTERS note at @loop_intro_alt_6)
     dey
     bne @loop_intro_countdown_2
     lda #$DA

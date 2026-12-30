@@ -3,7 +3,7 @@
 
 .segment "BASIC"            ; BASIC program: "10 SYS 2061"
     .word @next_line        ; pointer to next BASIC line ($080B)
-    .word 10                ; line number 20
+    .word 10                ; line number 10
     .byte $9E               ; SYS token
     .asciiz "2061"          ; address of 'start' ($080D in decimal)
 @next_line:

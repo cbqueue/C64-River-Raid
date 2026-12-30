@@ -2,7 +2,7 @@
 ; BANK SHAPE TABLE
 ; Sprite pattern index + color pair per bank variant
 ; Range: $AA3B–$AA7A (64 bytes)
-; NOTE: Referenced by code via the SPR_COLOR_BY_VARIANT label (4 refs); the
+; NOTE: Referenced by code via the SPR_COLOR_BY_VARIANT label (2 refs); the
 ;       BANK_SHAPE_TABLE label is a documentation alias for the same bytes.
 ; ============================================================
 BANK_SHAPE_TABLE:                   ; $AA3B

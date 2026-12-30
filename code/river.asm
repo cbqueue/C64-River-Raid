@@ -1,6 +1,6 @@
 ; ============================================================
 ; ZONE_ADVANCE — Per-zone river state machine
-; $89A1-$89FF
+; $89A1-$8A01
 ;
 ; Purpose: advances the river one "zone" (1/32 of a screen) per scroll
 ; tick and maintains the procedural river state. Called from
@@ -9,22 +9,26 @@
 ; Entry classifies the width state ($70) into $C4 (0 or 6), increments
 ; the zone counter $3D, then routes:
 ;   - $3D wrapped (>= $20)      -> @zone_advance_3 (zone-wrap path)
-;   - else $32 bit7 clear (bpl) -> SCRAMBLE_LEVEL_CFG (object spawn for zone)
-;   - else $32 bit7 set   (bmi) -> @river_scroll_19 (apply width delta)
+;   - else $32 bit7 clear (bpl) -> SCRAMBLE_LEVEL_CFG, then falls
+;     through to @zone_advance_7 -> @river_scroll_19 (apply width delta)
+;   - else $32 bit7 set   (bmi) -> @zone_advance_7 -> @river_scroll_19
+;     directly (no scramble this zone)
 ;
 ; Zone wrap (@zone_advance_3/4/5/8):
 ;   - advances the 1..5 phase counter $03
 ;   - resets $3D, $44, $05A2
 ;   - $32 = ($32 & $04) | $10 ; $3A = $6F
-;   - dec level counter $6A; at 0 -> dec $6D, and at 0 LEVEL_CONFIG_ROTATE
-;     (next level) with $6D = $10
-;   - otherwise SCRAMBLE_LEVEL_CFG, or set $32 = width-phase flag ($80/$84)
+;   - dec level counter $6A and width-phase counter $6D; when $6A hits 0,
+;     @zone_advance_8 decs $6D again and, at 0, calls LEVEL_CONFIG_ROTATE
+;     (next level) with $6D = $10; when $6D hits 0 on the other path it
+;     instead sets $32 = width-phase flag ($80/$84)
+;   - otherwise SCRAMBLE_LEVEL_CFG (bit-permute the $B9/$BA/$BB config)
 ;
 ; ZP vars: $3D zone counter (0-31), $03 phase (1-5), $32 state flags,
 ;   $6A/$6D level / width-phase counters, $6F width, $3A/$3C/$44 river
 ;   aux, $70 width/generation state, $C4 width class (0/6).
-; HW side effects: none direct (pure ZP; the screen fill / object spawn
-;   happen in RIVER_SCROLL / SCRAMBLE_LEVEL_CFG / LEVEL_CONFIG_ROTATE).
+; HW side effects: none direct (pure ZP; the width/edge update happens
+;   in RIVER_SCROLL, the config promotion in LEVEL_CONFIG_ROTATE).
 ; ============================================================
 ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     ldy #$00
@@ -47,7 +51,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     cpx #$06
     bcc @zone_advance_4
     ldx #$01
-@zone_advance_4:               ; reset $3D/$44/$05A2, $32|=$10, $3A=$6F, dec $6A
+@zone_advance_4:               ; reset $3D/$44/$05A2, $32=($32&$04)|$10, $3A=$6F, dec $6A
     stx ZP_ENEMY_X_PHASE
     ldx #$00
     stx ZP_ZONE_COUNTER             ; Zone counter (0-31)
@@ -72,12 +76,12 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     lda #$84
 @zone_advance_5:               ; store width-phase flag in $32
     sta ZP_ROTATE_STATE_FLAG
-@zone_advance_6:               ; -> SCRAMBLE_LEVEL_CFG (object spawn for zone)
+@zone_advance_6:               ; jsr SCRAMBLE_LEVEL_CFG (bit-permute $B9/$BA/$BB)
     jsr SCRAMBLE_LEVEL_CFG
 @zone_advance_7:               ; -> @river_scroll_19 (apply river width delta)
     jmp @river_scroll_19
 
-@zone_advance_8:               ; level rotation: dec $6D, OBJECT_ROTATE at 0
+@zone_advance_8:               ; level rotation: dec $6D, LEVEL_CONFIG_ROTATE at 0
     dec ZP_WIDTH_PHASE
     bne @river_scroll_entry
     jsr LEVEL_CONFIG_ROTATE
@@ -86,7 +90,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
 
 ; ============================================================
 ; RIVER_SCROLL — Per-zone river width / edge state machine
-; $8A02-$8BFB
+; $8A02-$8C02
 ;
 ; Purpose: advances the procedural river width one zone and places the
 ; per-zone object spawn point. Reached from @zone_advance_8 (level
@@ -95,19 +99,22 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
 ;
 ; Control flow:
 ;   @river_scroll_entry: jsr SCRAMBLE_LEVEL_CFG; then
-;     - $6D > 1  -> @river_scroll_3 (per-zone edge/width state machine)
+;     - $6D != 1 -> @river_scroll_3 (per-zone edge/width state machine)
 ;     - $6D == 1 -> reset edge ($3B=0), $6F=$0D, (dec $05A2 if $70 odd),
 ;                   $42=$36 -> @river_scroll_16 (width-update tail)
 ;
 ;   Edge/width state machine (@river_scroll_3..14): advances the edge
-;   state $3B (0 -> $C0 via asl/eor) and computes the new river width
-;   from the level config ($B9) with $70/$C4 modifiers, clamped to $C0.
+;   state $3B via asl/eor (@river_scroll_7: $C0 only if $3B.6 set, else
+;   $00) and computes the new river width from the level config ($B9)
+;   with $70/$C4 modifiers, clamped to the max in $C0.
 ;   Width is stored to $6F and scaled x4 into the target $42.
 ;
 ;   Width-update tail (@river_scroll_15..22): computes the per-zone
-;   delta $43 = $42 - $65 (clamped to +1/-$2 for large changes) and
+;   delta $43 = $42 - $65 (clamped to +$01/+$02 at $20 and
+;   -$01/-$02 at $E0) and
 ;   applies it to the edges: $65 (half-width) += $43, $64 (left edge)
-;   -= 2*$43+2, so the right edge ($64 + 2*$65) is invariant.
+;   -= 2*$43+2. The right edge ($64 + 2*$65) therefore moves by -2
+;   per apply (each sbc subtracts the borrow as well), not invariant.
 ;
 ;   Placement (@river_scroll_23..51): fuel/level zone processing ($D1/
 ;   $60), player X clamp ($05A2), spawn X/Y select ($D2/$D3) by $70 and
@@ -116,7 +123,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
 ;
 ; ZP vars: $3B edge state, $6F width, $42 target (width x4), $43 delta,
 ;   $65 half-width, $64 left edge, $3A/$3C/$44 aux, $70 width/generation
-;   phase, $C4/$C0 width class, $D1 bank-side flag, $D2/$D3 spawn X/Y,
+;   phase, $C4 width class, $C0 width max, $D1 bank-side flag, $D2/$D3 spawn X/Y,
 ;   $D5/$D6 bank edges, $63 player X, $60 fuel-zone ctr, $B9-$BB cfg.
 ; HW side effects: none direct (pure ZP; SCREEN_ROW_FILL / SPAWN_UTIL
 ;   consume these values).
@@ -163,7 +170,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     sta ZP_RIVER_EDGE_STATE
     lda #$00
     beq @river_scroll_15
-@river_scroll_7:               ; edge state -> $C0
+@river_scroll_7:               ; edge state -> $C0 if $3B.6 set, else $00
     lda #$C0
     bit ZP_RIVER_EDGE_STATE
     bvs @river_scroll_9
@@ -182,7 +189,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     bit ZP_RIVER_EDGE_STATE
     bpl @river_scroll_12
     dey
-@river_scroll_12:              ; decrement max on $70 >= $14
+@river_scroll_12:              ; decrement max on $70 < $14
     ldx ZP_PHASE_COUNTER
     cpx #$14
     bcs @river_scroll_13
@@ -200,7 +207,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     sta ZP_RIVER_WIDTH_ZONE
     asl a
     asl a
-@river_scroll_16:              ; spawn ctr $6A=$02, target $42, delta $43
+@river_scroll_16:              ; level tick $6A=$02, target $42, delta $43
     ldy #$02
     sty ZP_LEVEL_TICK
     sta ZP_WIDTH_TARGET_X4
@@ -211,7 +218,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     cmp #$20
     lda #$01
     bne @river_scroll_18
-@river_scroll_17:              ; clamp negative delta to -$2
+@river_scroll_17:              ; negative delta: -$01 if >= -$20, else -$02
     cmp #$E0
     lda #$FE
 @river_scroll_18:              ; store delta $43
@@ -233,7 +240,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     lda #$00
     sta ZP_SCROLL_DELTA
     beq @river_scroll_23
-@river_scroll_22:              ; $65 += $43, $64 -= 2*$43+2 (right edge invariant)
+@river_scroll_22:              ; $65 += $43, $64 -= 2*$43+2 (right edge moves by -2)
     lda ZP_RIVER_HALF_WIDTH
     clc
     adc ZP_SCROLL_DELTA
@@ -259,7 +266,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
 @river_scroll_24:                    ; -> PLAYER_PHYSICS_2 (store player X)
     jmp PLAYER_PHYSICS_2
 
-@river_scroll_25:                    ; clamp player X to [$18, $29] when $05A2 set
+@river_scroll_25:                    ; nudge $63 one step toward [$18, $29] when $05A2 set
     lda RIVER_STATE_FLAG
     beq @river_scroll_27
     ldx ZP_STAGE_FUEL_RAW
@@ -400,7 +407,7 @@ ZONE_ADVANCE_ENTRY:                 ; entry: width class ($70), inc zone, route
     beq @river_scroll_46
     clc
     adc #$08
-@river_scroll_46:              ; obj X > limit -> toggle $D1
+@river_scroll_46:              ; obj X >= limit -> toggle $D1
     cmp ZP_SCROLL_X_LIMIT
     bcs @river_scroll_51
 @river_scroll_47:              ; no object: $63--, -> PLAYER_PHYSICS_2

@@ -3,8 +3,10 @@
 ; Transition/title graphics: per-sprite char-code lookups, a 96-cell
 ; mono character bank (-> $5500/$5600/$5700), and the initial river
 ; screen pattern (RIVER_PATTERN_INIT, -> $0500). Pixel data is 1-bit mono (8px/row).
-; Range: $AA7B-$ACF3 (633 bytes)
-; NOTE: Referenced by code via SPR7_SHAPE_PTR/SPR6_SHAPE_PTR/GAME_TILES_00/GAME_TILES_20/GAME_TILES_40/RIVER_PATTERN_INIT.
+; Range: $AABB-$ACF3 (569 bytes)
+; NOTE: Referenced by code via GAME_TILES_00/GAME_TILES_20/GAME_TILES_40/RIVER_PATTERN_INIT
+;       (the SPR7_SHAPE_PTR/SPR6_SHAPE_PTR tables at $AA7B-$AABA are in
+;       sprite_shape_ptrs.asm, the previous include).
 ; Preview: 1-bit mono, 8px/row: "#" = set pixel, " " = clear.
 ; ============================================================
 GAME_TILES_00:                          ; $AABB
@@ -515,7 +517,7 @@ GAME_TILES_20:                          ; $ABBB
     .byte   $8A                         ; $AC79  "#   # # "
     .byte   $82                         ; $AC7A  "#     # "
 
-RIVER_PATTERN_INIT:                     ; $AC7B  initial river screen pattern (64B -> $0500)
+RIVER_PATTERN_INIT:                     ; $AC7B  initial river screen pattern (64B here; intro copies 120B $AC7B-$ACF2 to $0500, incl. first 56B of GAME_TILES_40)
     .byte   $AE,$AF,$B0,$B1,$B2,$B3,$B4,$B5 ; $AC7B
     .byte   $B6,$B7,$B8,$B9,$A4,$A6,$AC,$AC ; $AC83
     .byte   $A0,$A2,$AC,$AC,$A8,$AA,$00,$CA ; $AC8B

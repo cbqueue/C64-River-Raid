@@ -1,5 +1,5 @@
 ; ============================================================
-; ENEMY_MOVE ($8C80-$8DDA) — per-zone object/sprite X-Y computation.
+; ENEMY_MOVE ($8C80-$8DD9) — per-zone object/sprite X-Y computation.
 ; ENEMY_MOVE_ENTRY is called from @main_frame_zone_calc right after
 ; ZONE_ADVANCE_ENTRY: it derives this zone's object X/Y from the zone
 ; counter and river width, stages them in the ZP position vars, and —
@@ -9,8 +9,8 @@
 ; frame-to-frame AI.
 ;
 ; ENTRY (4-phase selector on $3D, zone 0-0x1F):
-;   zone [00,08) X-base $C0, Y $03   zone [08,10) X-base $80, Y $02
-;   zone [10,18) X-base $40, Y $01   zone [18,20) X-base $00, Y $00
+;   zone [00,08) X-base $C0, Y $03   zone [08,16) X-base $80, Y $02
+;   zone [16,24) X-base $40, Y $01   zone [24,32) X-base $00, Y $00
 ;   $B7 <- MAIN_FRAME_SCROLL_REBASE_2[$03] + Y; then
 ;   $B6 <- X-base + (($3D ^ $07) & $07); $C3 <- 0;
 ;   $D9 <- $F0 (or $DC/$DD/$D9 <- 0 when the zone is a multiple of 0x10).
@@ -18,8 +18,10 @@
 ; Body: object X = $63 - $10 (+ $65 width when $3B.7 clear); Y = X >> 2 - 1.
 ; Sub-paths _7/_8/_9/_10/_11/_14/_15 recompute X/Y offsets from $65 (width),
 ; $3B (bank side) and $44 (spawn kind) through the SPAWN_UTIL_* helpers; the
-; _7/_11/_15 gates fire FILL_PATTERN_AAFF + SCATTER_COPY_OBJECTS only when $44 != 0 and
-; the zone is within $CE. Tail _16: dec the $60 counter if non-zero, rts.
+; _7/_11/_14 gates fire FILL_PATTERN_AAFF + SCATTER_COPY_OBJECTS only when the
+; zone is within $CE and $44 passes its gate ($44 < 0 for _7, $44 != 0 for
+; _11, $3B.7 clear and 0 < $44 < $80 for _14). Tail _15: dec the $60 counter
+; if non-zero; _16: rts.
 ;
 ; ENEMY_TIMER_GATE ($8DDA) is a SEPARATE per-frame routine (called from
 ; @main_frame): a raster-line gate using $17 and CIA1 Timer A lo that, when
@@ -187,7 +189,7 @@ ENEMY_MOVE_ENTRY:                   ; 4-phase X-base/Y from zone; $B7=tbl[$03]+Y
     jsr WRITE_SLOT_X_TABLE
     lda ZP_RIVER_LEFT_EDGE
     lsr a
-@enemy_move_14:                ; X/Y finalize: $C6+=X; Y=(>>2)-$C3; FILL_PATTERN_55; +$02/+$10; spawn gate
+@enemy_move_14:                ; X/Y finalize: $C6+=X; Y=(>>2)-$C3; FILL_PATTERN_55; +$02; spawn gate
     stx ZP_SCROLL_X_LIMIT
     clc
     adc ZP_SCROLL_X_LIMIT
@@ -224,7 +226,7 @@ ENEMY_MOVE_ENTRY:                   ; 4-phase X-base/Y from zone; $B7=tbl[$03]+Y
     lda ZP_SPAWN_KIND
     tay
     dey
-@enemy_move_15:                ; FILL_PATTERN_AAFF; final $44/z<$CE gate -> SCATTER_COPY_OBJECTS
+@enemy_move_15:                ; FILL_PATTERN_AAFF; dec $60 if non-zero
     jsr FILL_PATTERN_AAFF
     lda ZP_FUEL_ZONE_CTR
     beq @enemy_move_16
@@ -274,13 +276,13 @@ ENEMY_TIMER_GATE:                   ; per-frame raster gate: $C0=$17^$41; CIA1 T
 ;
 ; OBJECT loop (@object_move_6..19): iterates the 12 object slots
 ; ($90,x type, $51,x flags, $A8,x X). Empty slots (type < OBJ_TYPE_EMPTY_MAX)
-; are skipped. In-play objects (game active, level timer $86 == 0) move one
+; are skipped. In-play objects (game-active $37.7 set, or $86 == 0) move one
 ; pixel per frame, direction from $51,x bit3, bouncing between
 ; X_LEFT_EDGE and X_RIGHT_EDGE; some types also animate their shape
 ; (type ^= 1) on gated raster lines.
 ;
 ; TANK sprite write (@loop_tank_sprite_20..23): writes Tank P to the four
-; $4xxF screen slots, then sprite-5 Y ($48 -> $D00B) and X ($47*2 ->
+; $4?FD screen slots, then sprite-5 Y ($48 -> $D00B) and X ($47*2 ->
 ; $D00A, with $D010 bit8 set when X >= 128). If Tank Y >= $CE (scrolled
 ; off the bottom) the sprite is parked at Y=0 and Tank P cleared to $40.
 ; ============================================================
@@ -312,7 +314,7 @@ ENEMY_TIMER_GATE:                   ; per-frame raster gate: $C0=$17^$41; CIA1 T
     bcc @tank_sprite_x_calc_2
     inc ZP_BULLET_STATE
     bpl @tank_sprite_x_calc_2
-@tank_sprite_4:                ; move-right: $3C==0 & $46>=PLAYER_X_REFUEL -> inc $47 (Tank X)
+@tank_sprite_4:                ; move-right: $3C==0 & $46<PLAYER_X_REFUEL -> inc $47 (Tank X)
     lda ZP_RIVER_ROTATE
     bne @tank_sprite_x_calc_2
     lda ZP_TANK_SHAPE_FRAME         ; Tank P
@@ -361,7 +363,7 @@ ENEMY_TIMER_GATE:                   ; per-frame raster gate: $C0=$17^$41; CIA1 T
     bne @object_move_9
     ldy #$00
     sty ZP_OBJECT_TYPE_A,x
-@object_move_9:                ; move gate: game active & level timer $86==0, else -> _18
+@object_move_9:                ; move gate: $37.7 set or $86==0, else -> _18
     bit ZP_GAME_ACTIVE_FLAG         ; Game active flag
     bmi @object_move_10
     lda ZP_LEVEL_TIMER              ; Level timer
@@ -430,7 +432,7 @@ ENEMY_TIMER_GATE:                   ; per-frame raster gate: $C0=$17^$41; CIA1 T
     jmp @object_move_6
 
 ; --- TANK sprite register write (sprite 5) — runs after the object loop ---
-@loop_tank_sprite_20:               ; write $46 to 4x $4xxF; clear sprite if Tank Y >= $CE
+@loop_tank_sprite_20:               ; write $46 to 4x $4?FD; clear sprite if Tank Y >= $CE
     lda ZP_TANK_SHAPE_FRAME         ; Tank P
     sta $43FD
     sta $47FD

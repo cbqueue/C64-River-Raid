@@ -4,8 +4,10 @@
 ; Range: $A000–$A124 (293 bytes)
 ; NOTE: The sub-tables (OBJ_STATE_TEMPLATE..SPAWN_X_TABLE) ARE read by the CPU
 ;       (spawn / level / shell logic); the $A000–$A01F river-pattern bytes are
-;       screen character codes. The region sits in the cartridge ROM bank
-;       ($A000–$BFFF), not the VIC-II character-graphics ROM.
+;       used as 8-byte glyph definitions (four of them), written 8 bytes apart
+;       into the $58xx–$7Bxx charset banks by SPAWN_UTIL_ENTRY via ($B4) —
+;       not as screen character codes. The region sits in the cartridge ROM
+;       bank ($A000–$BFFF), not the VIC-II character-graphics ROM.
 ; ============================================================
 DATA_LEVELS:                        ; $A000
     .byte   $FD,$55,$7F,$AA,$BF,$55,$5F,$EA ; $A000

@@ -99,9 +99,8 @@ MAIN_ENTRY_POINT:                   ; $8009: main entry point
 ;   2. Clear the SID voices ($D400-$D417).
 ;   3. Video: 40-column mode ($D016), screen base $0C00 + charset
 ;      base $0800 ($D018=$32), VIC bank 0 ($DD00 low bits = 11).
-;   4. Save the VIC-II register block ($D000-$D0FF -> $0A00-$0AFF
-;      and $D100-$D1FF -> $0B00-$0BFF, 256 bytes each); at cold
-;      boot these read mostly zero (a few init values at $16/$18).
+;   4. Copy the first 512 B of char ROM ($D000-$D1FF -> $0A00-$0BFF,
+;      codes 0-63, CHAREN off) — not a VIC-II register save.
 ;   5. Load the TITLE CHARSET (ROM $ACF4-$AEFB, 520 B) -> $0800-
 ;      $0A07 (char codes 0-64, the magenta "RIVER RAID" logo).
 ;   6. BG color = black; fill color RAM $D800-$DBFF with white.
@@ -113,7 +112,8 @@ MAIN_ENTRY_POINT:                   ; $8009: main entry point
 ;      ($0FF8=$81 $0FF9=$82 $0FFA=$80 $0FFB=$83 $0FFC=$84
 ;       $0FFD=$85; $0FFE/$0FFF stay 0).
 ;   9. Zero the sprite DMA RAM $2000-$21FF, then load the six
-;      21-byte TITLE_SPRITE blocks (ROM $B2E7-$B364) -> $2000-$215F.
+;      21-byte TITLE_SPRITE blocks (ROM $B2E7-$B364) at 64-byte
+;      strides: $2000-$2014, $2040-$2054, ..., $2140-$2154.
 ; NOTE: @loop_load_sprites is a misnomer — it loads the title
 ; CHARSET, not sprites. The six TITLE_SPRITE blocks loaded in step 9
 ; ARE the title-screen sprite shapes: the VIC sits in bank 0
@@ -152,9 +152,9 @@ INIT_GAME:
     sta ZP_01                       ; CHAREN off: $D000-$DFFF = char ROM, not VIC I/O
     ldy #$00
 @loop_copy_std_charset:             ; copy char ROM $D000-$D1FF -> $0A00-$0BFF
-    lda CHAR_ROM_BASE,y             ; char ROM $D000-$D0FF (codes 0-255)
+    lda CHAR_ROM_BASE,y             ; char ROM $D000-$D0FF (codes 0-31)
     sta $0A00,y                     ; -> $0A00-$0AFF
-    lda CHAR_ROM_BASE+$0100,y       ; char ROM $D100-$D1FF (codes 256-511)
+    lda CHAR_ROM_BASE+$0100,y       ; char ROM $D100-$D1FF (codes 32-63)
     sta $0B00,y                     ; -> $0B00-$0BFF
     iny
     bne @loop_copy_std_charset
@@ -215,8 +215,8 @@ INIT_GAME:
     ldy #$00
     tya
 @loop_zero_sprite_dma_ram:
-    sta TITLE_SPRITE_SHAPE_0,y      ; sprite DMA RAM $2000-$20FF (sprites 0-7)
-    sta TITLE_SPRITE_SHAPE_4,y      ; sprite DMA RAM $2100-$21FF (sprites 8-15)
+    sta TITLE_SPRITE_SHAPE_0,y      ; sprite DMA RAM $2000-$20FF (title shapes 0-3)
+    sta TITLE_SPRITE_SHAPE_4,y      ; sprite DMA RAM $2100-$21FF (title shapes 4-5)
     iny
     bne @loop_zero_sprite_dma_ram
     ldy #$14

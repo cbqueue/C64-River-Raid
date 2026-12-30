@@ -36,8 +36,9 @@ INPUT_UTIL_4:                       ; 2P only ($09 odd): flip $87, then swap $70
 ; ============================================================
 ; JOYSTICK_READ ($919B-$91BB) — read the active player's joystick from
 ; CIA1. Port selection follows the active player $87: player 0 sets
-; DDRB=0 then reads PRB ($DC01, game port 1); player 1 sets DDRA=0 then
-; reads PRA ($DC00, game port 2). The direction (bits 0-3, JOY_DIR_MASK)
+; DDRB=0 and reads PRB ($DC01, game port 1), falling through to the
+; PRA read if PRB == $00; player 1 sets DDRA=0 and reads PRA
+; ($DC00, game port 2). The direction (bits 0-3, JOY_DIR_MASK)
 ; is stored to $18 and the fire button (bit 4, JOY_FIRE) to $19.
 ; ============================================================
 JOYSTICK_READ:                      ; player 0: set DDRB=0, read game port 1 (PRB)
@@ -61,12 +62,12 @@ JOYSTICK_READ:                      ; player 0: set DDRB=0, read game port 1 (PR
     rts
 
 ; ============================================================
-; WAIT_START ($91BC-$920F) — title-screen / restart input handler.
+; WAIT_START ($91BC-$921A) — title-screen / restart input handler.
 ; If MAIN_STATE is non-zero, it latches the port and sets
-; MAIN_STATE to $02/$00 (a one-shot). If MAIN_STATE is 0, @input_util_7 spins until
-; the fire button is RELEASED, then reads PRB bits 3-5
-; (right/fire/bit-5 of the joystick):
-;   - any of bits 3-5 clear (pressed) -> SUB_STATE = (PRB & $78) << 3,
+; MAIN_STATE to $02/$00 (a one-shot). If MAIN_STATE is 0, @input_util_7
+; returns unless PRB is $FF and then non-$FF on re-read (a press edge
+; after release), then scans PRB bits 3-6 (& $78):
+;   - any of bits 3-6 clear (pressed) -> SUB_STATE = (PRB & $78) << 3,
 ;     MAIN_STATE = $04 (option select)
 ;   - PRB & $78 == $78 (none pressed) -> @input_util_9: mode select --
 ;     PRA=$7F puts bit 7 (1350 status) to input; PRB bit 7 set ->
@@ -91,7 +92,7 @@ WAIT_START:                         ; MAIN_STATE!=0: latch port, set MAIN_STATE=
 @wait_start_3:                       ; rts
     rts
 
-@input_util_7:                       ; spin until fire released; then read held direction
+@input_util_7:                       ; return unless PRB $FF -> non-$FF (press edge after release); then read held direction
     sta CIA1_DDRA                   ; CIA1: DDRA (port A direction)
     ldx CIA1_PRB                    ; CIA1: PRB (game port 1 data, joy)
     inx
@@ -129,7 +130,7 @@ WAIT_START:                         ; MAIN_STATE!=0: latch port, set MAIN_STATE=
     bne @input_util_8
 
 ; ============================================================
-; RIVER_SCROLL_STEP ($921B-$924E) — vertical screen-row scroll. Copies the
+; RIVER_SCROLL_STEP ($921B-$924F) — vertical screen-row scroll. Copies the
 ; 120-byte pre-computed river pattern from $0500 into the screen RAM and
 ; (on the $7F70 path) zeroes the exposed $7F48 row, then calls
 ; SCREEN_ROW_FILL. Target-row routing by frame counter $0700 and phase
@@ -172,7 +173,7 @@ RIVER_SCROLL_STEP:                  ; load $08 phase + $700 frame; route _3 (cop
     rts
 
 ; ============================================================
-; SPAWN_SETUP ($9250-$929B) — new-object / level-phase setup, reached from
+; SPAWN_SETUP ($9250-$92A3) — new-object / level-phase setup, reached from
 ; the spawn path. Stores the incoming audio frequency ($89/$8A), sets
 ; $6E, then decides the level-config rotation from $6D/$3C/$32:
 ;   - ($6D >= $0B or $6D == 1) with $3C != 0 and $32.7 set ->
@@ -195,7 +196,7 @@ SPAWN_SETUP:                        ; store audio freq ($89/$8A), $6E=$D6; route
     bcs @spawn_setup_2
     dex
     bne @spawn_init_obj
-@spawn_setup_2:                ; $3C!=0 & $32.7 -> OBJECT_ROTATE; else -> _3
+@spawn_setup_2:                ; $3C==0 -> _3; $3C!=0 & $32.7 -> LEVEL_CONFIG_ROTATE; $3C!=0 & $32.7 clear -> @spawn_init_obj
     lda ZP_RIVER_ROTATE
     beq @spawn_setup_3
     bit ZP_ROTATE_STATE_FLAG

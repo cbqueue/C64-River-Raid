@@ -13,7 +13,7 @@
 ; path (@gameover_anim / @loop_gameover_raster_sync / RESET_OBJECT).
 ;
 ; Control flow:
-;  1. stx $05 — save the incoming X into the zone counter ($05).
+;  1. stx $05 — save the incoming X into the scroll-table index ($05).
 ;  2. jsr SPAWN_TRANSFER — spawn buffer -> live object arrays.
 ;  3. jsr AUDIO_DISPATCH — SID update (engine/explosion/fuel).
 ;  4. Read the game ports (active-low): DDRA=0 ($DC02, Port A to
@@ -30,7 +30,7 @@
 ;     - $33 != 0 -> @frame_raster_top_2 countdown: $33>2 waits at the
 ;       raster top; $33==2 steps to 1 and waits; $33==1 ->
 ;       @state_check_gameover. The wait is @frame_raster_top (poll $D012
-;       until bit7 clears), then FRAME_RASTER_MID_2 (frame-speed /
+;       until bit 7 sets, raster >= $80), then FRAME_RASTER_MID_2 (frame-speed /
 ;       $0700 countdown).
 ;  8. @state_check_gameover: $88<0 (game-over anim) -> raster wait;
 ;     else jsr ENEMY_TIMER_GATE (per-frame enemy/sprite + collision),
@@ -41,22 +41,23 @@
 ;  9. @input_read_joy_2/3: re-read the active player's game port:
 ;     DDRA=0 (Port A to inputs), P0 reads PRB ($DC01, control port 1),
 ;     P1 reads PRA ($DC00, control port 2). Masked value == JOY_MASK
-;     (no button) -> @state_mach_dispatch. Button held -> if
-;     $86==$32, zero $86/$05A5/$05A6, set $69=SPEED_INITIAL, dispatch.
+;     (no button) -> @state_mach_dispatch. Any button held -> if
+;     $86==$31, zero $86/$05A5/$05A6, set $69=SPEED_INITIAL, dispatch.
 ; 10. @state_mach_dispatch — the $86 round-timer state machine:
 ;     - $86==0 -> @gameover_anim.
 ;     - $86 in $01-$31 -> @main_frame (timer held).
 ;     - $86==$32 -> reset sprite Ys / fuel-gauge X / score digit,
 ;       dec $86, @main_frame.
 ;     - $86>$32 -> dec $86, @main_frame.
-;     - $86<0 -> explosion/transition: dec $86; the $85 guard is
-;       always 0, so the beq skips the INPUT_UTIL_4 at $85B8; when
-;       $7A==0 it runs OBJECT_LOGIC_ENTRY for $73 and $7E and, in 2P
-;       modes
+;     - $86<0 -> explosion/transition: $FF exits without a dec;
+;       $81-$FF dec and go straight to @main_frame. Only $86 == $80
+;       decrements to $7F and reaches the $85 guard (always 0, so
+;       the beq skips INPUT_UTIL_4 at $85B8); when $7A==0 it runs
+;       OBJECT_LOGIC_ENTRY for $73 and $7E and, in 2P modes
 ;       ($09 odd), the live handoff (@state_mach_transition ->
 ;       INPUT_UTIL_4) before RESET_OBJECT starts the next round.
 ;
-; ZP vars: $05 zone ctr, $33 frame phase, $38 round-start countdown
+; ZP vars: $05 scroll-table idx, $33 frame phase, $38 round-start countdown
 ;   (init $25), $86 round timer, $88 game-over anim ctr, $17
 ;   raster/frame flag ($FF at frame setup), $37 game-active (bit7),
 ;   $69 speed, $7A score-digit idx, MAIN_STATE/SUB_STATE,
@@ -64,7 +65,7 @@
 ; HW side effects: CIA1 Port A read ($DC00-$DC02), VIC-II raster poll
 ;   ($D012), SID via AUDIO_DISPATCH.
 ;
-; Note: `lda #$03 / sta $33 / jsr RIVER_SCROLL_STEP` ($84F1-$84F5) is
+; Note: `lda #$03 / sta $33 / jsr RIVER_SCROLL_STEP` ($84EF-$84F5) is
 ;   unreachable — the BNE/BEQ pair around the TAX above always diverts
 ;   (if $33==0 the BEQ is taken; if $33!=0 the BNE was taken).
 ; ============================================================
@@ -151,13 +152,13 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
     ldx ZP_ACTIVE_PLAYER            ; Active player (0=Port A, 1=Port B)
     beq @input_read_joy_3
     lda CIA1_PRA                    ; P2: PRA (Port A data) read instead
-@input_read_joy_3:             ; mask+cmp joy; fire held & $86==$32 -> round end
+@input_read_joy_3:             ; mask+cmp joy; any button held & $86==$31 -> round end
     and #JOY_MASK
     cmp #JOY_MASK
     beq @state_mach_dispatch
     lda ZP_LEVEL_TIMER              ; Level timer
     sec
-    sbc #$31                        ; = cmp $86 with $32
+    sbc #$31                        ; = cmp $86 with $31
     bne @state_mach_dispatch
     sta ZP_LEVEL_TIMER              ; Level timer
     lda #$00
@@ -253,7 +254,7 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
 ;    waits for the raster to reach RASTER_VBI_BLANK ($EE), then
 ;    resets the frame counter ($0700=$0F), $03=1, $07=0, $08=0,
 ;    and the zone counter ($3D=0); advances the river
-;    (RIVER_SCROLL_STEP), recomputes the zone (RESPAWN_CLR_RAM),
+;    (RIVER_SCROLL_STEP), clears respawn RAM (RESPAWN_CLR_RAM),
 ;    runs the input utility (INPUT_UTIL_ENTRY, X=$11). Loads the
 ;    level config ($76-$78 -> $B9-$BB), sets FUEL_RAW ($63=$79),
 ;    computes fuel remaining ($67 = $79-1+$65). If the game-active
@@ -340,7 +341,7 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
     jmp @main_frame
 
 @gameover_anim_4:                    ; fuel-gauge check: PAL/NTSC threshold on $6C
-    lda TIMER_PERIOD_SELECT         ; Timer period sel (bit1 = PAL)
+    lda TIMER_PERIOD_SELECT         ; Timer period sel (bit 0: set -> NTSC $27, clear -> PAL $20)
     lsr a
     lda ZP_GO_CHECK_VALUE
     bcs @gameover_life_check
@@ -364,10 +365,11 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
     jsr FUEL_TICK
 
 ; ============================================================
-; @main_frame — Per-frame IRQ handler
+; @main_frame — main-loop entry (not an IRQ handler; entered by JMP)
 ; *** THE MAIN GAME LOOP ***
-; CIA1 Timer A IRQ = one frame (~60 Hz)
-; Saves A/X/Y, dispatches 5 subroutines, RTI
+; Called from the INPUT_POLL/game-over paths; dispatches 5 subroutines
+; and a state gate. No register save/RTI here (the IRQ phases are
+; $8788/$87E2/$8817/$8864/$8976, ending in MAIN_FRAME_RTI_PATH).
 ;
 ; IRQ dispatch runs through CINV ($0314/$0315), NOT $FFFE/$FFFF:
 ; the KERNAL is never banked out (6510 port stays $37/$33, I/O + ROM
@@ -388,9 +390,10 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
 ; post-roll phase ($8864) picks the next frame-entry: CINV <- $8788 (river
 ; scroll, steady state) or <- $8976 (frame entry, when $0700 != 0). So the
 ; phases rotate:
-;   $8976/$8788 -> $87C4 -> $87E2 -> $8817 -> $8864 -> ($8976|$8788) -> ...
+;   $8976 -> $87C4 -> $87E2 -> $8817 -> $8864 -> ($8976|$8788) -> ...
+; ($8788 -> $87C4 normally, or $87D6 -> $87E2 at the roll.)
 ; ============================================================
-@main_frame:                         ; per-frame IRQ entry: 5 game subroutines + state gate
+@main_frame:                         ; main-loop entry: 5 game subroutines + state gate
     jsr OBJECT_UPDATE
     jsr TANK_BULLET_ENTRY
     jsr FUEL_DISPLAY
@@ -457,7 +460,7 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
 @main_frame_level_init_3:            ; -> @frame_raster_top
     jmp @frame_raster_top
 
-@main_frame_level_init_4:            ; $86<0: active -> frame top, else roll
+@main_frame_level_init_4:            ; $86<0: $37 bit7 clear -> frame top; active -> pre-roll
     bit ZP_GAME_ACTIVE_FLAG         ; Game active flag
     bpl @main_frame_level_init_3
     lda #$80
@@ -507,7 +510,7 @@ INPUT_POLL_JOY:                    ; frame entry: save X, spawn+audio, read joy,
 @main_frame_zone_calc_3:       ; -> back to roll timer ($B8)
     jmp @loop_main_frame_pre_roll_sync_2
 
-RESPAWN_CLR_RAM:                    ; respawn: $6E=$40, zero 5 pages $5800-$5CFF via ($B4/$B5): color-RAM alias ($D800-$DBFF) + $5B00-$5CFF
+RESPAWN_CLR_RAM:                    ; respawn: $6E=$40, zero 25 pages in 5 blocks of 5 via ($B4/$B5) ($5800-$5CFF, $6000-$64FF, $6800-$6CFF, $7000-$74FF, $7800-$7CFF; 3 pages skipped between blocks)
     lda #$40
     sta ZP_FUEL_GAUGE_BASE_X
     lda #$58
@@ -545,10 +548,10 @@ MAIN_FRAME_SCROLL_TABLE:
 ;   MAIN_FRAME_SCROLL_TABLE ($877D): `ora $877D,x` at $84A9 (frame setup, x=$03)
 ;     and $878E (IRQ handler, x=$05); both count x down 5..1, so they read
 ;     $877E-$8782 (table-1[1..5]).
-;   MAIN_FRAME_SCROLL_REBASE_2 ($8782): `lda $8782,y` at $8C8A (ENEMY_MOVE_ENTRY,
-;     y=$03, 0..3), $9935 (SCREEN_ROW_FILL, y=$03 or clamped $03+1, 0..4) and
-;     $B935 (state-2 copy, same clamp, 0..4); they read $8782-$8786
-;     (table-2[0..4]). $8787 (table-2[5]) is indexed by no known reader.
+;   MAIN_FRAME_SCROLL_REBASE_2 ($8782): `lda $8782,x` at $8C8A (ENEMY_MOVE_ENTRY,
+;     x=$03, 1..5), $9935 (SCREEN_ROW_FILL, x=$03, +1 when $3D >= $1D,
+;     $06 clamped to $01) and $B935 (state-2 copy, same clamp); they read
+;     $8782-$8787 (table-2[0..5]).
 ;   ROM opcodes: ORA $877D,X = 1D; LDA $8782,Y = BD. The reader lines spell
 ;   `lda ...REBASE_2,x` because this ca65 build encodes that form as BD.
 ; No control flow enters the run: no branch/JSR/JMP targets it (ROM scan), and
@@ -647,7 +650,7 @@ ROLL_REBASE_ENTRY:                  ; CINV target: screen-rebase phase ($D018=$F
 @roll_complete_entry:                ; CINV target: roll-complete phase
     cld
     ldx #$02
-@loop_main_frame_roll_complete:     ; re-enable MC sprites, CINV <- $8864
+@loop_main_frame_roll_complete:     ; delay, then BG/$D011 setup, CINV <- $8864
     dex
     bne @loop_main_frame_roll_complete
     lda #$0C
@@ -743,7 +746,7 @@ MAIN_FRAME_POST_ROLL:               ; $04 = base + zone, CINV <- $8788, inc $17
     lsr a
     bcc @main_frame_collision_proc_2
     ldx #$02
-@main_frame_collision_proc_2:  ; sprite 0/1 colors, pick player color
+@main_frame_collision_proc_2:  ; sprite 0/2 colors, pick player color
     stx VIC_BG_COL1                 ; VIC-II: Background color 1
     ldx #$05
     stx VIC_BG_COL2                 ; VIC-II: Background color 2

@@ -7,8 +7,9 @@
 ;   - Silence (state 0): if the engine is still running ($33 < 2) run the
 ;     engine sweep, otherwise mute V1 ($D404=0).
 ;   - Engine sweep (@audio_engine_sweep): the continuous engine tone — the
-;     $89/$8A frequency is ROR-rotated each frame; when $89 wraps to 0 it
-;     hands off to the explosion.
+;     $89/$8A frequency is ROR-rotated each frame; when $8A decrements to 0
+;     it clears $89 and continues to the voice chain; a subsequent call
+;     with $89 == 0 enters the explosion.
 ;   - Explosion (@audio_explosion): a descending burst built from the level
 ;     timer ($86), extra lives ($6B) and $6C; selects the V1 frequency and
 ;     waveform via the IRQ_STUB tables.
@@ -24,12 +25,12 @@
 ; AUDIO2_DISPATCH $BC8F).
 ;
 ; ZP vars: $D4 audio state, $89/$8A audio freq (ROR), $8B/$8C/$8D/$8E/
-;   $8F sweep counters, $33 engine-state counter, $6B extra lives, $6C
-;   life/fuel threshold, $86 level timer, $61 refuel counter, $69 rocket
-;   X, $18 direction byte (bits 0-1 as tick phase), $E1/$E2/$E3 voice
-;   latches, $B4 explosion temp.
-; Side effects: SID $D400-$D40F (V1/V2/V3 freq/control/duration), $D412
-;   (V3 control), $D414 (V3 sus/rel); reads CIA1 Timer A lo ($DC04).
+;   $8F sweep counters, $33 frame phase (0/1 -> engine sweep, >=2 -> mute),
+;   $6B extra lives, $6C life/fuel threshold, $86 level timer, $61 bullet
+;   state, $69 rocket X, $18 direction byte (bits 0-1 as tick phase),
+;   $E1/$E2/$E3 voice latches, $B4 explosion temp.
+; Side effects: SID $D401/$D404/$D406 (V1), $D408/$D40B/$D40D (V2),
+;   $D40F/$D412/$D414 (V3); reads CIA1 Timer A lo ($DC04).
 ; ============================================================
 AUDIO_DISPATCH:                     ; entry: dispatch by audio state ($D4)
     lda ZP_AUDIO_STATE              ; Audio state (0=silence,1=eng,2=boom,3=fuel)
@@ -41,7 +42,7 @@ AUDIO_DISPATCH:                     ; entry: dispatch by audio state ($D4)
     dec ZP_AUDIO_STATE              ; Audio state (0=silence,1=eng,2=boom,3=fuel)
     jmp AUDIO_FUEL_PICKUP_4
 
-@audio_dispatch:               ; engine/fuel state: decrement, then mute (V3 freq hi = 0)
+@audio_dispatch:               ; engine/fuel state: decrement; if it reaches 0, fall into @audio_dispatch_5
     dec ZP_AUDIO_STATE              ; Audio state (0=silence,1=eng,2=boom,3=fuel)
     ldx #$00
     beq @audio_dispatch_5
@@ -51,7 +52,7 @@ AUDIO_DISPATCH:                     ; entry: dispatch by audio state ($D4)
     bcc @audio_engine_sweep
     ldx #$00
     stx SID_V1_CTRL                 ; SID: V1 control
-@audio_dispatch_5:             ; V3 freq hi = 0; hand off to AUDIO_V3_TAIL
+@audio_dispatch_5:             ; V2 ctrl = 0 ($D40B); hand off to AUDIO_V3_TAIL
     stx SID_V2_CTRL                 ; SID: V2 control
     jmp AUDIO_V3_TAIL
 
@@ -170,7 +171,7 @@ AUDIO_FUEL_PICKUP_5:                ; select V1 control from the frequency nibbl
     dec ZP_AUDIO_SWEEP_2
     txa
     ldx #$AA
-@audio_fuel_pickup_8:          ; step $8B sweep counter, gated on CIA1 Timer A lo
+@audio_fuel_pickup_8:          ; step $8B sweep counter; add CIA1 Timer A lo bit 0 (+1/+2) to the V2 freq value
     ldy ZP_AUDIO_SWEEP_1
     beq @audio_fuel_pickup_9
     dec ZP_AUDIO_SWEEP_1
@@ -184,7 +185,7 @@ AUDIO_FUEL_PICKUP_5:                ; select V1 control from the frequency nibbl
     and #$01
     clc
     adc #$01
-@audio_fuel_pickup_9:          ; step $8D sweep counter; freq + IRQ_STUB_2 waveform
+@audio_fuel_pickup_9:          ; step $8D sweep counter; V2 waveform from X ($8D low nibble + $A0), V2 freq hi from IRQ_STUB_2,y
     ldy ZP_AUDIO_SWEEP_3
     beq @audio_fuel_pickup_10
     dey
@@ -238,7 +239,7 @@ AUDIO_FUEL_PICKUP_5:                ; select V1 control from the frequency nibbl
     adc #$86
     tax
     and #$0F
-@audio_fuel_pickup_13:         ; game-active gate; refuel count ($61) -> pickup sound
+@audio_fuel_pickup_13:         ; game-active gate; bullet state ($61) -> pickup sound
     bit ZP_GAME_ACTIVE_FLAG         ; Game active flag
     bmi AUDIO_V3_TAIL
     ldy ZP_BULLET_STATE

@@ -16,12 +16,14 @@
 ;       The old "no 6502 instruction references this region" observation is why
 ;       it was once misread as dead: the VIC -- not the CPU -- consumes it; the
 ;       CPU only writes the screen codes that index it. See
-;       RENDERING_AND_ENEMY_PLACEMENT.md (Character set row).
+;       RIVER_GENERATION.md section 5 (presentation / char-base switching).
 ; Row preview: 2-bit pixel value ->
 ;   " " (00 = bg color 0), "1" (01 = bg color 1),
 ;   "2" (10 = bg color 2), "3" (11 = foreground).
 ; ============================================================
-; GLYPH FEATURE INDEX (codes $26-$85, 96 glyphs, 8 bytes each)
+; GLYPH FEATURE INDEX (codes $26-$85, 96 glyphs, 8 bytes each; code $85
+; emits only 6 bytes here — its last 2 slot bytes are the $A42E Enemy
+; Bridge header)
 ; Most-likely feature from the 2-bit colour content:
 ;   L = land (green), B = bank (cyan), M = mountain (cyan + periwinkle
 ;   peak), w = periwinkle water accent.  Tally: 13 M, 34 B, 49 L (96).

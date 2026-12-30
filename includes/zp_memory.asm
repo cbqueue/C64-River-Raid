@@ -134,7 +134,7 @@ ZP_OBJ_YVEL            = $F6          ; per-object Y motion value ($F6,x; OBJECT
 ; --- River width / spawn generation ---
 ZP_SPAWN_GATE          = $40          ; spawn-gate countdown (init $13 at round init); underflow forces $5F = NUM_OBJECTS
 ZP_WIDTH_TARGET_X4     = $42          ; target width x 4 (RIVER_SCROLL)
-ZP_RIVER_LEFT_EDGE     = $64          ; left bank edge (right edge invariant = $64 + 2*$65)
+ZP_RIVER_LEFT_EDGE     = $64          ; left bank edge (right edge = $64 + 2*$65; shifts -2 per delta apply)
 ZP_RIVER_HALF_WIDTH    = $65          ; river half-width
 ZP_LEVEL_TICK          = $6A          ; width-cycle countdown; 0 -> LEVEL_CONFIG_ROTATE
 ZP_WIDTH_PHASE         = $6D          ; width-phase counter (reset $10 on rotation)

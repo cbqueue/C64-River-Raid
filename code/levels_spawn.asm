@@ -1,7 +1,7 @@
 ; ============================================================
 ; SPAWN_UTIL ($9002-$909B) — object-spawn helpers shared by the river
-; generator, ENEMY_MOVE, and LEVEL_INIT. These operate on the object
-; arrays via the ($B6)/($CA) indirect pointers and the $C3/$C5 slot
+; generator and ENEMY_MOVE. These operate on the object
+; arrays via the ($B4)/($B6) indirect pointers and the $C3/$C5 slot
 ; counters; each object slot is 8 bytes in the live object table.
 ;
 ;   SPAWN_UTIL_ENTRY ($9002)  write 2 bytes (from $B4, seeded with A) to
@@ -157,26 +157,26 @@ LEVEL_CONFIG_ROTATE:                ; level tick: $B9/$BA/$BB/$63 -> $76-$79 (ol
     rts
 
 ; ============================================================
-; LEVEL_INIT ($90C8-$9126) — per-round level setup. Loads the level
+; LEVEL_INIT ($90C8-$9128) — per-round level setup. Loads the level
 ; configuration (enemy/width/fuel parameters) from the LEVEL_RIVER_WIDTH.. tables
 ; (indexed by $09>>1, the mode-derived level) into the live config vars,
-; zeroes the two 24-byte object-state blocks ($1A-$28 and $E4-$F2), and
+; zeroes the two 24-byte object-state blocks ($1A-$31 and $E4-$FB), and
 ; sets the fuel BCD ($71/$72, mirrored to $7C/$7D).
 ;
 ;   ENTRY: 1-player modes ($09 even) re-run LEVEL_SELECT to advance the
 ;          level by score (copy source $CE/$CD). 2-player modes ($09 odd)
 ;          keep the current level for fair turn-taking and only refresh
-;          the score screen if the game is active (copy source $CC/$CA).
+;          the score screen when $37.7 is clear (game inactive).
 ;          The chosen source is parked at $053F/$0540 (the SCATTER_COPY_OBJECTS
 ;          scatter-copy source).
 ;   _4:     load config — $76-$79 (copy $81-$84) from LEVEL_RIVER_WIDTH..A0D1 and
-;           phase $70 (copy $7B) from LEVEL_PHASE; then zero $1A-$28 &
-;           $E4-$F2; fuel BCD lo = LEVEL_FUEL_BCD (hi = 0).
+;           phase $70 (copy $7B) from LEVEL_PHASE; then zero $1A-$31 &
+;           $E4-$FB; fuel BCD lo = LEVEL_FUEL_BCD (hi = 0).
 ;
-; OBJECT_ROTATE ($909C-$90C6) just above rotates the live config on the
+; OBJECT_ROTATE ($909C-$90C7) just above rotates the live config on the
 ; ZONE_ADVANCE level tick.
 ; ============================================================
-LEVEL_INIT_ENTRY:                   ; 1P ($09 even) -> LEVEL_SELECT (src $CE/$CD); 2P -> refresh score if active
+LEVEL_INIT_ENTRY:                   ; 1P ($09 even) -> LEVEL_SELECT (src $CE/$CD); 2P -> refresh score when $37.7 clear
     lda ZP_GAME_MODE
     lsr a
     bcs @level_init_2
@@ -184,14 +184,14 @@ LEVEL_INIT_ENTRY:                   ; 1P ($09 even) -> LEVEL_SELECT (src $CE/$CD
     lda #$CD
     ldx #$CE
     bne @level_init_4
-@level_init_2:                 ; game active: refresh score screen
+@level_init_2:                 ; $37.7 clear (game inactive): refresh score screen
     bit ZP_GAME_ACTIVE_FLAG         ; Game active flag
     bmi @level_init_3
     jsr SCORE_P1_COLUMN_BASE
 @level_init_3:                 ; copy source pointer = $CC/$CA
     lda #$CA
     ldx #$CC
-@level_init_4:                 ; park source at $053F/$0540; load level config from OBJ2 tables
+@level_init_4:                 ; park source at $053F/$0540; load level config from the LEVEL_* tables
     sta LEVEL_SRC_LO
     stx LEVEL_SRC_HI
     lda ZP_GAME_MODE
@@ -214,7 +214,7 @@ LEVEL_INIT_ENTRY:                   ; 1P ($09 even) -> LEVEL_SELECT (src $CE/$CD
     sta ZP_LEVEL_PHASE_ALT
     ldy #$17
     lda #$00
-@loop_level_init_5:                 ; zero $1A-$28 & $E4-$F2 object-state blocks; then set fuel BCD
+@loop_level_init_5:                 ; zero $1A-$31 & $E4-$FB object-state blocks; then set fuel BCD
     sta ZP_OBJECT_STATE_BASE,y
     sta ZP_OBJECT_STATE,y
     dey
@@ -228,10 +228,11 @@ LEVEL_INIT_ENTRY:                   ; 1P ($09 even) -> LEVEL_SELECT (src $CE/$CD
     rts
 
 ; ============================================================
-; INPUT_UTIL ($9129-$917F) — per-round game-state initializer (the
+; INPUT_UTIL ($9129-$9180) — per-round game-state initializer (the
 ; "input helpers / debounce" banner is a misnomer). Called from the
-; game/title init path with X = the object-type table index (X=$11 at the
-; title site). It:
+; game/title init path with X = the template length - 1: X=$28 at the
+; title/frame-setup site ($8436) and X=$11 at the respawn site ($8609).
+; It:
 ;   - copies the OBJ_STATE_TEMPLATE object-type template into $5E (X counts down to 0)
 ;   - zeroes the $39-$5D and $0578-$05FF working blocks
 ;   - seeds the ZP state: $40=$13, $5E/$5F=$0B, $03=$05, $32/$5C=$84,

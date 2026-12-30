@@ -28,12 +28,12 @@
 ;         the $B9/$BA/$BB river-pattern bits — a dense decision tree
 ;         that picks the enemy type (OBJ_TYPE_*), X position, and
 ;         direction, then writes the object into the arrays ($51
-;         type, $A8 X, $90/$9C speed, $057E/$058A edge cache, $0A Y);
+;         move bits, $A8 X, $90/$9C type, $057E/$058A edge cache, $0A Y);
 ;       * when the plane is down, the tail re-seeds the tank sprite
 ;         ($46/$47/$48, $61/$4F = $FF) and clamps X to the banks /
 ;         the refuel point.
-;     ZP: $32 spawn gate, $3D zone, $40 spawn-interval, $44 spawn
-;     kind, $5E/$5F/$62 object counters, $63 player X ref, $6D enemy
+;     ZP: $32 rotate-state flag, $3D zone, $40 spawn-interval, $44
+;     scroll variant, $5E/$5F/$62 object counters, $63 staged fuel raw, $6D enemy
 ;     speed, $65 river half-width, $70 gen state, $B9/$BA/$BB river
 ;     pattern, $C0–$C8 scratch.  No direct HW writes (the $057E/
 ;     $058A edge cache is read by OBJECT_SPRITE_POS).
@@ -112,7 +112,7 @@ SCROLL_OBJECTS_DOWN:                ; per-frame entry: spin until frame gate $06
     cpx #NUM_OBJECTS
     bcs @object_logic_14
     ldx #$0A
-@loop_object_logic_10:              ; bottom object exited (Y>=$D4): shift 12-object arrays down a slot (x=$0A..$5E)
+@loop_object_logic_10:              ; bottom object exited (Y>=$D4): shift arrays down a slot (x from $0A down to ZP_OBJECT_POOL_HEAD)
     lda ZP_OBJECT_Y_BASE,x
     sta ZP_OBJECT_Y_BASE+1,x
     lda ZP_OBJECT_X,x
@@ -148,7 +148,7 @@ SCROLL_OBJECTS_DOWN:                ; per-frame entry: spin until frame gate $06
     cpx #NUM_OBJECTS
     bcs @object_logic_13
     inc ZP_SPAWN_COUNT
-@object_logic_13:              ; $62++ if < NUM_OBJECTS
+@object_logic_13:              ; $5F++ if < NUM_OBJECTS
     ldx ZP_OBJECT_COUNT
     cpx #NUM_OBJECTS
     bcs @object_logic_14
@@ -241,7 +241,7 @@ SCROLL_OBJECTS_DOWN:                ; per-frame entry: spin until frame gate $06
     cpx #$05
     bcs @object_logic_25
     ldy #OBJ_TYPE_PATROL_C
-@object_logic_23:              ; patrol-slow: zone 0 and $70<3 -> _24 (patrol-A), else _25
+@object_logic_23:              ; patrol-slow: zone != 0 or $70<3 -> _24 (patrol-A), else _25
     cpy #OBJ_TYPE_PATROL_SLOW
     bne @object_logic_25
     lda ZP_ZONE_COUNTER             ; Zone counter (0-31)
@@ -255,7 +255,7 @@ SCROLL_OBJECTS_DOWN:                ; per-frame entry: spin until frame gate $06
     bne @object_logic_26
     lda #$05
     sta ZP_PATROL_C_COUNTER
-@object_logic_26:                    ; X position: $6F vs $3A (river center); $70 bit0 picks base offset
+@object_logic_26:                    ; X position: $6F vs $3A (width min bound); $70 bit0 picks base offset
     lda ZP_RIVER_WIDTH_ZONE
     cmp ZP_WIDTH_MIN_BOUND
     bne @object_logic_30
@@ -302,7 +302,7 @@ SCROLL_OBJECTS_DOWN:                ; per-frame entry: spin until frame gate $06
     beq @object_logic_34
     ldy #$01
     bne OBJECT_LOGIC_44
-@object_logic_34:              ; $6D==0: patrol phase $C4 += 2
+@object_logic_34:              ; $6D==1: patrol phase $C4 += 2
     ldx ZP_WIDTH_PHASE
     dex
     bne @object_logic_35
@@ -457,7 +457,7 @@ OBJECT_LOGIC_53:                    ; SPR_XEXPAND_BY_VARIANT[type]: $058A -= 8 (
     sec
     sbc #$08
     sta OBJECT_X_EDGE,x
-OBJECT_LOGIC_54:                    ; $40 = SPAWN_INTERVAL[type] + 4 (next spawn interval); Y = SPAWN_Y (or zone-0)
+OBJECT_LOGIC_54:                    ; $40 = SPAWN_INTERVAL[type] + 4 (next spawn interval); Y = SPAWN_Y when zone == 0, else SPAWN_Y_ZONE0
     lda SPAWN_INTERVAL,y
     clc
     adc #$04
@@ -506,7 +506,7 @@ OBJECT_LOGIC_56:                    ; respawn gate: ($3D|$46)==$40 (plane down a
     bcc @object_logic_59
     inx
     inx
-@object_logic_59:              ; respawn: $46 = sprite P, $47 = X + $1C (bank offset); -> _78
+@object_logic_59:              ; respawn: $46 = sprite P, $47 = X + $1C (bank offset); -> INTRO_COL_CHECKSUM8
     stx ZP_TANK_SHAPE_FRAME         ; Tank P
     clc
     adc #$1C
@@ -600,7 +600,7 @@ OBJECT_LOGIC_56:                    ; respawn gate: ($3D|$46)==$40 (plane down a
     iny
     iny
     bne @object_logic_70
-@object_logic_68:              ; $BB&$1F < $10: $44>0 -> _70, else sprite y += 2
+@object_logic_68:              ; $BB&$1F < $10: $44>=0 -> _70, else sprite y += 2 then _69
     ldx ZP_SCROLL_VARIANT
     bpl @object_logic_70
     iny
@@ -609,7 +609,7 @@ OBJECT_LOGIC_56:                    ; respawn gate: ($3D|$46)==$40 (plane down a
     eor #$FF
     sec
     adc #$78
-@object_logic_70:              ; A += $63 - 4; -> _76
+@object_logic_70:              ; A += $63 - 4; -> INTRO_COL_CHECKSUM6
     clc
     adc ZP_STAGE_FUEL_RAW
     sec
@@ -622,11 +622,11 @@ OBJECT_LOGIC_56:                    ; respawn gate: ($3D|$46)==$40 (plane down a
     ldx ZP_SCROLL_VARIANT
     beq @object_logic_72
     bpl @object_logic_74
-@object_logic_72:              ; $44==0: sprite y += 2; -> _75
+@object_logic_72:              ; $44<=0: sprite y += 2; -> _75
     iny
     iny
     bne @object_logic_75
-@object_logic_73:              ; A < $50: $44>0 -> _75, else sprite y += 2
+@object_logic_73:              ; A < $50: $44>=0 -> _75, else sprite y += 2 then _74
     ldx ZP_SCROLL_VARIANT
     bpl @object_logic_75
     iny
@@ -635,7 +635,7 @@ OBJECT_LOGIC_56:                    ; respawn gate: ($3D|$46)==$40 (plane down a
     eor #$FF
     sec
     adc #$98
-@object_logic_75:              ; A += $0C; -> _76
+@object_logic_75:              ; A += $0C; -> INTRO_COL_CHECKSUM6
     clc
     adc #$0C
 INTRO_COL_CHECKSUM6:                ; store X -> $47, sprite P -> $46; $61/$4F = $FF; Y = SPAWN_Y; refuel-X clamp
@@ -654,7 +654,7 @@ INTRO_COL_CHECKSUM6:                ; store X -> $47, sprite P -> $46; $61/$4F =
     lda ZP_EDGE_LEFT_B
     adc #$0D
     bne OBJECT_LOGIC_82
-@object_logic_77:              ; refuel X = $DC - $0D (left bank); -> _80
+@object_logic_77:              ; refuel X = $DC - $0D (right bank); -> _80
     lda ZP_EDGE_RIGHT_A
     sbc #$0D
     bne OBJECT_LOGIC_80
@@ -691,7 +691,7 @@ OBJECT_LOGIC_83:                    ; $70==$34 and $6D>=4: $47 += $14 (refuel nu
     lda #$14
     adc ZP_TANK_X                   ; Tank X
     sta ZP_TANK_X                   ; Tank X
-@object_logic_84:              ; X out of range ($47-$10 >= $A0): blank the tank ($46=$40, $47=$48=0)
+@object_logic_84:              ; X out of range ($47-$10 >= $A0): blank the tank ($46=$40; $47=$48=$47-$10)
     lda ZP_TANK_X                   ; Tank X
     sec
     sbc #$10

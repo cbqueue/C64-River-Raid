@@ -1,7 +1,7 @@
 ; ============================================================================
 ; C64 I/O register map  (operand names for the $D000-$DFFF references below;
 ; full chip maps - MOS 6566 VIC-II, two MOS 6526 CIAs, MOS 6581 SID - per
-; the C64 Programmer's Reference Guide in manuals/)
+; the C64 Programmer's Reference Guide)
 ; ============================================================================
 
 ; --- VIC-II ($D000-$D02E; registers alias at +$100: $D100, $D200, $D300) ---

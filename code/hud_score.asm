@@ -1,5 +1,5 @@
 ; ============================================================
-; SCORE_UPDATE ($92A4-$937F) — score BCD add + score/fuel screen write.
+; SCORE_UPDATE ($92A4-$9380) — score BCD add + score/fuel screen write.
 ; Gated on the game-active flag ($37). The score is 6 BCD digits in
 ; $73/$74/$75 (100000s/1000s/1s). On a kill it BCD-adds
 ; SCORE_TABLE[$057D] (the last-hit enemy type) with carry through the
@@ -45,7 +45,7 @@ SCORE_UPDATE:                       ; gated on $37: add score, else rts
     stx LAST_HIT_LATCH
     rts
 
-@score_update_overflow:        ; (normal no-carry) if thousands nibble rolled: inc $7A, animate digit at $054D
+@score_update_overflow:        ; (normal no-carry) if the $74 high nibble rolled and $7A != $09: inc $7A, animate digit at $054D
     lda ZP_SCORE_BCD_H1000          ; Score BCD 1000s
     and #$F0
     cmp ZP_RIVER_WIDTH

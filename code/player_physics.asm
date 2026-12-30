@@ -4,10 +4,10 @@
 ; is not tank or player movement. It (a) advances/stores the $63 position
 ; counter used for spawn placement, and (b) — only in zone 0 with $BB bit5
 ; set and $32 bit7 clear — derives per-object spawn parameters from the
-; OBJ2_* ROM tables.
+; SPAWN_KIND / SPAWN_Y_OFFSET / SPAWN_ZONE_MAX / SPAWN_X_SELECT tables.
 ;
 ; Three entry points, all falling through to the shared rts at _12:
-;   JUMP_PLAYER_PHYSICS_ENTRY ($8C03)  object-present path (@river_scroll_48/50):
+;   PLAYER_PHYSICS_ENTRY ($8C03)  object-present path (@river_scroll_48/50):
 ;                                 X = $63+1, store $63, then spawn params.
 ;   PLAYER_PHYSICS_2   ($8C06)    store-player-X path (@river_scroll_24/47):
 ;                                 store the caller's X to $63, then params.
@@ -19,11 +19,14 @@
 ;   $70 even                -> X = min($6F width, $3A min-bound)
 ;   $70 odd                 -> X = $B9&$07; if SPAWN_X_SELECT,X >= 0 use it,
 ;                              else X = min($6F, $3A)
-; clamped so X >= 2, and (with $3B.7) X >= 5 or X += 10. The results:
-;   $CD = SPAWN_KIND,X  (spawn kind)   $CC = SPAWN_Y_OFFSET,X
+; Min-path only: clamp X >= 2; if $3B.7 set, require X >= 5 and add $0B (11).
+; The odd-$70 table-hit path jumps straight to @player_physics_7,
+; bypassing both clamps. The results:
+;   $CD/$44 base = SPAWN_X_SELECT,X on the odd-$70 table hit, else
+;   SPAWN_KIND,X  (spawn kind)   $CC = SPAWN_Y_OFFSET,X
 ;   $CE = SPAWN_ZONE_MAX,X
-;   $44 = (SPAWN_KIND,X [+ eor #$80 when $63 is in the outer window]) + 1
-;   $CA = TITLE_WAIT_START,2X   $CB = TITLE_WAIT_START+1,2X
+;   $44 = (base [+ eor #$80 when $63 is in the outer window]) + 1
+;   $CA = TITLE_WAIT_START,2*SPAWN_Y_OFFSET   $CB = TITLE_WAIT_START+1,2*SPAWN_Y_OFFSET
 ; Tail (_11): if $44 is a small positive value but $CD == 0, $44 is cleared.
 ; ============================================================
 PLAYER_PHYSICS_ENTRY:              ; object-present: X = $63+1, then store $63
@@ -52,7 +55,7 @@ PLAYER_PHYSICS_3:                   ; spawn-param gate: needs $32.7=0, $3D==0, $
     cpx $3A
     bcc @player_physics_5
     ldx ZP_WIDTH_MIN_BOUND
-@player_physics_5:             ; clamp X >= 2; if $3B.7 (right bank) need X >= 5 else X += 10
+@player_physics_5:             ; clamp X >= 2; if $3B.7 set need X >= 5 else X += $0B
     cpx #$02
     bcc @player_physics_11
     bit ZP_RIVER_EDGE_STATE
@@ -64,7 +67,7 @@ PLAYER_PHYSICS_3:                   ; spawn-param gate: needs $32.7=0, $3D==0, $
     tax
 @player_physics_6:             ; A = SPAWN_KIND,X (spawn kind, also -> $CD)
     lda SPAWN_KIND,x
-@player_physics_7:             ; store $CD/$CC/$CE from OBJ2_* tables, then $44 + $CA/$CB
+@player_physics_7:             ; store $CD/$CC/$CE from SPAWN_* tables, then $44 + $CA/$CB
     sta ZP_SPAWN_KIND
     lda SPAWN_Y_OFFSET,x
     sta ZP_SPAWN_Y_OFF
