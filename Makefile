@@ -47,12 +47,16 @@ prg: $(PRG_OUT)
 
 d64: $(D64_OUT)
 
-$(CODE_BIN) $(DATA_BIN) &: $(BASE_ASM_ALL) $(BASE_CFG)
+$(BASE_OBJ): $(BASE_ASM_ALL)
 	ca65 -t c64 -o $(BASE_OBJ) $(BASE_ASM)
+
+$(CODE_BIN) $(DATA_BIN) &: $(BASE_OBJ) $(BASE_CFG)
 	ld65 -C $(BASE_CFG) $(BASE_OBJ)
 
-$(CRT_BIN): $(CRT_ASM) $(CRT_CFG) $(CODE_BIN) $(DATA_BIN)
+$(CRT_OBJ): $(CRT_ASM) $(CODE_BIN) $(DATA_BIN)
 	ca65 -t c64 -o $(CRT_OBJ) $(CRT_ASM)
+
+$(CRT_BIN): $(CRT_OBJ) $(CRT_CFG)
 	ld65 -C $(CRT_CFG) -o $(CRT_BIN) $(CRT_OBJ)
 
 compare: $(CRT_BIN) $(ORIG_ROM)
@@ -63,8 +67,10 @@ compare: $(CRT_BIN) $(ORIG_ROM)
 $(CRT_OUT): $(CRT_BIN)
 	cartconv -t normal -i $(CRT_BIN) -o $(CRT_OUT) -n "River Raid"
 
-$(PRG_OUT): $(PRG_ASM) $(PRG_CFG) $(CRT_BIN)
+$(PRG_OBJ): $(PRG_ASM) $(CRT_BIN)
 	ca65 -t c64 -o $(PRG_OBJ) $(PRG_ASM)
+
+$(PRG_OUT): $(PRG_OBJ) $(PRG_CFG)
 	ld65 -C $(PRG_CFG) -o $(PRG_OUT) $(PRG_OBJ)
 
 $(D64_OUT): $(PRG_OUT)
